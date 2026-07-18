@@ -68,7 +68,7 @@ function readDuration(audioFile: File): Promise<number | null> {
 
 async function setFile(candidate: File | undefined) {
   if (!candidate) return
-  if (!candidate.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|opus|aac|flac|webm)$/i.test(candidate.name)) {
+  if (!candidate.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|oga|opus|aac|flac|webm)$/i.test(candidate.name)) {
     errorMessage.value = 'That does not look like an audio file.'
     return
   }
@@ -153,7 +153,13 @@ function reset() {
         </p>
       </header>
 
-      <section class="card">
+      <section
+        class="card"
+        :class="{ dragover: dragging && file }"
+        @dragover.prevent="dragging = true"
+        @dragleave="dragging = false"
+        @drop.prevent="onDrop"
+      >
         <p class="step">01 — Audio</p>
 
         <div
@@ -161,12 +167,9 @@ function reset() {
           class="dropzone"
           :class="{ dragging }"
           @click="fileInput?.click()"
-          @dragover.prevent="dragging = true"
-          @dragleave="dragging = false"
-          @drop.prevent="onDrop"
         >
           <p class="dropzone-title">Drop an audio file here</p>
-          <p class="dropzone-hint">or click to choose — mp3, m4a, wav, ogg, opus… up to ~10 minutes</p>
+          <p class="dropzone-hint">or click to choose — WhatsApp voice notes (.opus), mp3, m4a, wav… up to ~10 minutes</p>
         </div>
 
         <div v-else class="filerow">
@@ -176,10 +179,15 @@ function reset() {
               {{ formatSize(file.size) }}<span v-if="fileDuration"> · {{ formatClock(fileDuration) }}</span>
             </p>
           </div>
-          <button class="btn ghost small" type="button" @click="reset">Change</button>
+          <div class="fileactions">
+            <button class="btn ghost small" type="button" @click="fileInput?.click()">Change</button>
+            <button class="btn ghost small iconbtn" type="button" aria-label="Remove file" title="Remove file" @click="reset">
+              ×
+            </button>
+          </div>
         </div>
 
-        <input ref="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac,.webm" hidden @change="onPick">
+        <input ref="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.flac,.webm" hidden @change="onPick">
 
         <div class="controls">
           <select v-model="language" class="select" aria-label="Spoken language">
@@ -198,7 +206,9 @@ function reset() {
           </button>
         </div>
 
-        <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+        <Transition name="rise">
+          <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+        </Transition>
 
         <div class="quota">
           <div class="quota-bar" aria-hidden="true">
@@ -215,23 +225,25 @@ function reset() {
         </div>
       </section>
 
-      <section v-if="result" class="card">
-        <p class="step">02 — Transcript</p>
-        <p class="transcript">{{ result.text }}</p>
-        <div class="resultbar">
-          <p class="resultmeta">
-            {{ formatClock(result.durationSeconds) }}<span v-if="result.detectedLanguage"> · {{ result.detectedLanguage }}</span>
-          </p>
-          <div class="actions">
-            <button class="btn ghost small" type="button" @click="copyTranscript">
-              {{ copied ? 'Copied ✓' : 'Copy' }}
-            </button>
-            <button class="btn primary small" type="button" @click="downloadTranscript">
-              Download .txt
-            </button>
+      <Transition name="rise">
+        <section v-if="result" class="card">
+          <p class="step">02 — Transcript</p>
+          <p class="transcript">{{ result.text }}</p>
+          <div class="resultbar">
+            <p class="resultmeta">
+              {{ formatClock(result.durationSeconds) }}<span v-if="result.detectedLanguage"> · {{ result.detectedLanguage }}</span>
+            </p>
+            <div class="actions">
+              <button class="btn ghost small" type="button" @click="copyTranscript">
+                {{ copied ? 'Copied ✓' : 'Copy' }}
+              </button>
+              <button class="btn primary small" type="button" @click="downloadTranscript">
+                Download .txt
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </Transition>
 
       <footer class="foot">
         <p class="foot-note">
@@ -262,7 +274,10 @@ function reset() {
   --pink: #f7c9dd;
 }
 
-html { -webkit-font-smoothing: antialiased; }
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
 
 body {
   font-family: 'Inter', system-ui, sans-serif;
@@ -303,6 +318,7 @@ body {
   line-height: 0.98;
   letter-spacing: -0.02em;
   margin-bottom: 1.25rem;
+  text-wrap: balance;
 }
 
 .title em { font-style: italic; }
@@ -312,16 +328,25 @@ body {
   line-height: 1.6;
   color: var(--muted);
   max-width: 30rem;
+  text-wrap: pretty;
 }
 
 .card {
+  /* Concentric radius: outer = inner (1rem) + padding */
+  --card-pad: 1.5rem;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 1.75rem;
-  padding: 1.75rem;
+  border-radius: calc(1rem + var(--card-pad));
+  padding: var(--card-pad);
   margin-bottom: 1.25rem;
-  box-shadow: 0 1px 2px rgba(20, 19, 16, 0.03);
+  box-shadow:
+    0 1px 2px rgba(20, 19, 16, 0.03),
+    0 4px 16px rgba(20, 19, 16, 0.04);
+  transition: border-color 0.15s ease;
 }
+
+/* Dropping onto the card replaces the selected file (TinyPNG-style). */
+.card.dragover { border-color: var(--ink); }
 
 .step {
   font-size: 0.7rem;
@@ -334,7 +359,7 @@ body {
 
 .dropzone {
   border: 1.5px dashed #d5d0c6;
-  border-radius: 1.25rem;
+  border-radius: 1rem;
   padding: 2.75rem 1.5rem;
   text-align: center;
   cursor: pointer;
@@ -346,12 +371,15 @@ body {
   background: #f6f4f0;
 }
 
+/* Keep drag highlight steady while moving over the dropzone's text. */
+.dropzone > * { pointer-events: none; }
+
 .dropzone-title {
   font-family: 'Instrument Serif', Georgia, serif;
   font-size: 1.5rem;
 }
 
-.dropzone-hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem; }
+.dropzone-hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem; text-wrap: pretty; }
 
 .filerow {
   display: flex;
@@ -359,12 +387,25 @@ body {
   justify-content: space-between;
   gap: 1rem;
   border: 1px solid var(--line);
-  border-radius: 1.25rem;
+  border-radius: 1rem;
   padding: 1rem 1.25rem;
 }
 
+.fileactions { display: flex; gap: 0.5rem; flex: none; }
+
+.iconbtn {
+  padding: 0.5rem 0.8rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+
 .filename { font-weight: 500; font-size: 0.9rem; word-break: break-all; }
-.filehint { font-size: 0.78rem; color: var(--muted); margin-top: 0.15rem; }
+.filehint {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+  font-variant-numeric: tabular-nums;
+}
 
 .controls {
   display: flex;
@@ -380,7 +421,7 @@ body {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 0.7rem 1.1rem;
+  padding: 0.75rem 1.1rem;
   cursor: pointer;
 }
 
@@ -390,16 +431,24 @@ body {
   font-weight: 500;
   border-radius: 999px;
   border: 1px solid transparent;
-  padding: 0.7rem 1.5rem;
+  padding: 0.75rem 1.5rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   text-decoration: none;
-  transition: transform 0.12s ease, opacity 0.12s ease;
+  position: relative;
+  transition: transform 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
 }
 
-.btn:active { transform: scale(0.98); }
+/* Extend small controls to a ≥40px hit area without moving pixels. */
+.btn.small::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
+.btn:active:not(:disabled) { transform: scale(0.96); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .btn.primary { background: var(--ink); color: #fff; flex: 1; justify-content: center; }
@@ -430,7 +479,7 @@ body {
   color: #a03b2e;
   background: #f9e9e5;
   border: 1px solid #efd4cd;
-  border-radius: 0.9rem;
+  border-radius: 1rem;
   padding: 0.7rem 1rem;
 }
 
@@ -450,7 +499,12 @@ body {
   transition: width 0.4s ease;
 }
 
-.quota-text { font-size: 0.75rem; color: var(--muted); margin-top: 0.5rem; }
+.quota-text {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
 
 .transcript {
   font-size: 0.95rem;
@@ -469,16 +523,58 @@ body {
   border-top: 1px solid var(--line);
 }
 
-.resultmeta { font-size: 0.78rem; color: var(--muted); }
+.resultmeta { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .actions { display: flex; gap: 0.6rem; }
 
 .foot { margin-top: 3rem; text-align: center; }
-.foot-note { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; }
+.foot-note { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; text-wrap: pretty; }
 .foot-links { display: flex; justify-content: center; gap: 0.6rem; flex-wrap: wrap; }
-.foot-fine { font-size: 0.72rem; color: var(--muted); margin-top: 1.5rem; }
+.foot-fine { font-size: 0.72rem; color: var(--muted); margin-top: 1.5rem; text-wrap: pretty; }
+
+/* Enter/exit for the transcript card and error notice: staggered rise in, soft fade out. */
+.rise-enter-active {
+  transition: opacity 0.35s cubic-bezier(0.2, 0, 0, 1), transform 0.35s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rise-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.rise-enter-active .step,
+.rise-enter-active .transcript,
+.rise-enter-active .resultbar {
+  transition: opacity 0.3s cubic-bezier(0.2, 0, 0, 1), transform 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.rise-enter-active .transcript { transition-delay: 0.1s; }
+.rise-enter-active .resultbar { transition-delay: 0.2s; }
+
+.rise-enter-from .step,
+.rise-enter-from .transcript,
+.rise-enter-from .resultbar {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.rise-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.rise-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
 
 @media (max-width: 480px) {
   .shell { padding-top: 3.5rem; }
-  .card { padding: 1.25rem; }
+  .card { --card-pad: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 </style>

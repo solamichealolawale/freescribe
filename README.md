@@ -64,8 +64,10 @@ If the Cloudflare free tier ever stops being enough (or you just want to self-ho
 1. Rent a small VPS (e.g. Hetzner CX22, ~€4/mo), install [whisper.cpp](https://github.com/ggml-org/whisper.cpp), download a model, and run its bundled server:
 
    ```bash
-   whisper-server -m ggml-small.bin --host 0.0.0.0 --port 8080
+   whisper-server -m ggml-small.bin --host 0.0.0.0 --port 8080 --convert
    ```
+
+   (`--convert` needs `ffmpeg` installed on the box — it lets the server accept mp3/opus/m4a uploads, not just wav. WhatsApp voice notes are opus.)
 
 2. Point the app at it — as Worker vars or wherever the app now runs:
 

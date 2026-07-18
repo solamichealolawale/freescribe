@@ -29,11 +29,16 @@ export interface TranscriptionProvider {
 
 /**
  * Rough duration estimate from file size, used for quota pre-checks and as a
- * fallback when a backend doesn't report duration. Assumes ~128 kbps for
- * compressed formats and 16-bit/44.1kHz stereo for WAV.
+ * fallback when a backend doesn't report duration. Bitrates differ wildly by
+ * format — WhatsApp voice notes are ~16 kbps opus, music mp3s ~128 kbps —
+ * so pick the assumed rate from the file's type/extension.
  */
-export function estimateSeconds(byteLength: number, contentType: string): number {
-  const bytesPerSecond = contentType.includes('wav') ? 176_400 : 16_000
+export function estimateSeconds(byteLength: number, contentType: string, filename = ''): number {
+  const hint = `${contentType} ${filename}`.toLowerCase()
+  let bytesPerSecond = 16_000 // ~128 kbps: mp3, m4a, aac and friends
+  if (/\bwav\b|\.wav$/.test(hint)) bytesPerSecond = 176_400 // 16-bit 44.1 kHz stereo PCM
+  else if (/flac/.test(hint)) bytesPerSecond = 80_000
+  else if (/opus|ogg|oga|webm/.test(hint)) bytesPerSecond = 4_000 // voice-note range (~32 kbps ceiling)
   return Math.max(1, Math.round(byteLength / bytesPerSecond))
 }
 

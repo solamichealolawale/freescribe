@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
   const estimatedSeconds
     = Number.isFinite(clientDuration) && clientDuration > 0 && clientDuration < 7200
       ? Math.round(clientDuration)
-      : estimateSeconds(filePart.data.length, contentType)
+      : estimateSeconds(filePart.data.length, contentType, filename)
 
   // Quota gate — 10 free minutes per user per day.
   const kv = cloudflare?.env.QUOTA
