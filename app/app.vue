@@ -252,13 +252,13 @@ function reset() {
           </button>
         </div>
 
-        <Transition name="rise">
+        <Transition name="snap">
           <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
         </Transition>
 
         <div class="quota">
           <div class="quota-bar" aria-hidden="true">
-            <div class="quota-fill" :style="{ width: `${(remainingSeconds / limitSeconds) * 100}%` }" />
+            <div class="quota-fill" :style="{ transform: `scaleX(${remainingSeconds / limitSeconds})` }" />
           </div>
           <p class="quota-text">
             <template v-if="quotaExhausted">
@@ -332,6 +332,7 @@ function reset() {
   --muted: #77736b;
   --line: #e6e2da;
   --pink: #f7c9dd;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 html {
@@ -448,7 +449,7 @@ body::after {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.dropzone:hover, .dropzone.dragging {
+.dropzone.dragging {
   border-color: var(--ink);
   background: #f6f4f0;
 }
@@ -528,7 +529,6 @@ body::after {
   transition: border-color 0.12s ease;
 }
 
-.select:hover { border-color: var(--ink); }
 
 .select-caret {
   display: inline-flex;
@@ -598,13 +598,20 @@ body::after {
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .btn.primary { background: var(--ink); color: #fff; flex: 1; }
-.btn.primary:hover:not(:disabled) { opacity: 0.85; }
-
 .btn.ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
-.btn.ghost:hover { border-color: var(--ink); }
-
 .btn.accent { background: var(--pink); color: var(--ink); }
-.btn.accent:hover { opacity: 0.85; }
+
+/* Hover motion only where a real pointer exists — touch fires false hovers on tap. */
+@media (hover: hover) and (pointer: fine) {
+  .dropzone:hover {
+    border-color: var(--ink);
+    background: #f6f4f0;
+  }
+  .select:hover { border-color: var(--ink); }
+  .btn.primary:hover:not(:disabled) { opacity: 0.85; }
+  .btn.ghost:hover { border-color: var(--ink); }
+  .btn.accent:hover { opacity: 0.85; }
+}
 
 .btn.small { padding: 0.5rem 1rem; font-size: 0.8rem; flex: none; }
 
@@ -648,7 +655,7 @@ body::after {
   opacity: 0;
   transform: scale(0.25);
   filter: blur(4px);
-  transition: opacity 0.3s cubic-bezier(0.2, 0, 0, 1), transform 0.3s cubic-bezier(0.2, 0, 0, 1), filter 0.3s cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out), filter 0.2s var(--ease-out);
 }
 
 .iconswap-item.shown {
@@ -678,9 +685,11 @@ body::after {
 
 .quota-fill {
   height: 100%;
+  width: 100%;
   background: var(--ink);
   border-radius: 999px;
-  transition: width 0.4s ease;
+  transform-origin: left;
+  transition: transform 0.25s var(--ease-out);
 }
 
 .quota-text {
@@ -715,9 +724,9 @@ body::after {
 .foot-links { display: flex; justify-content: center; gap: 0.6rem; flex-wrap: wrap; }
 .foot-fine { font-size: 0.72rem; color: var(--muted); margin-top: 1.5rem; text-wrap: pretty; }
 
-/* Enter/exit for the transcript card and error notice: staggered rise in, soft fade out. */
+/* Enter/exit for the transcript card: staggered rise in, soft fade out. */
 .rise-enter-active {
-  transition: opacity 0.35s cubic-bezier(0.2, 0, 0, 1), transform 0.35s cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 0.3s var(--ease-out), transform 0.3s var(--ease-out);
 }
 
 .rise-enter-from {
@@ -728,11 +737,11 @@ body::after {
 .rise-enter-active .step,
 .rise-enter-active .transcript,
 .rise-enter-active .resultbar {
-  transition: opacity 0.3s cubic-bezier(0.2, 0, 0, 1), transform 0.3s cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 0.28s var(--ease-out), transform 0.28s var(--ease-out);
 }
 
-.rise-enter-active .transcript { transition-delay: 0.1s; }
-.rise-enter-active .resultbar { transition-delay: 0.2s; }
+.rise-enter-active .transcript { transition-delay: 0.05s; }
+.rise-enter-active .resultbar { transition-delay: 0.1s; }
 
 .rise-enter-from .step,
 .rise-enter-from .transcript,
@@ -742,7 +751,7 @@ body::after {
 }
 
 .rise-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: opacity 0.16s var(--ease-out), transform 0.16s var(--ease-out);
 }
 
 .rise-leave-to {
@@ -750,15 +759,39 @@ body::after {
   transform: translateY(4px);
 }
 
+/* Errors are system feedback — they snap in fast. */
+.snap-enter-active {
+  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.snap-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.snap-leave-active { transition: opacity 0.12s var(--ease-out); }
+.snap-leave-to { opacity: 0; }
+
 @media (max-width: 480px) {
   .shell { padding-top: 3.5rem; }
   .card { --card-pad: 1.25rem; }
 }
 
+/* Reduced motion = gentler, not zero: keep opacity fades, drop movement/scale/blur. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+  .rise-enter-from,
+  .rise-enter-from .step,
+  .rise-enter-from .transcript,
+  .rise-enter-from .resultbar,
+  .rise-leave-to,
+  .snap-enter-from {
+    transform: none;
   }
+
+  .select-content { animation: none; }
+  .wave i { animation: none; transform: scaleY(0.55); }
+  .iconswap-item { transform: scale(1); filter: none; transition-property: opacity; }
+  .btn:active:not(:disabled) { transform: none; }
+  .quota-fill { transition: none; }
 }
 </style>
