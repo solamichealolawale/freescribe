@@ -33,6 +33,10 @@ interface TranscribeResponse {
   limitSeconds: number
 }
 
+const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'opus', 'aac', 'flac', 'webm']
+const AUDIO_EXT_RE = new RegExp(`\\.(${AUDIO_EXTENSIONS.join('|')})$`, 'i')
+const FILE_ACCEPT = ['audio/*', ...AUDIO_EXTENSIONS.map(ext => `.${ext}`)].join(',')
+
 const LANGUAGES = [
   { value: 'auto', label: 'Auto-detect' },
   { value: 'en', label: 'English' },
@@ -56,12 +60,14 @@ const fileInput = ref<HTMLInputElement | null>(null)
 
 const { copy: copyToClipboard, copied } = useClipboard({ copiedDuring: 1600 })
 
-const { data: quota, refresh: refreshQuota } = await useFetch('/api/quota')
+const appConfig = useRuntimeConfig()
+// Per-visitor data with a sane default — no reason to block first paint on it.
+const { data: quota, refresh: refreshQuota } = useFetch('/api/quota', { server: false, lazy: true })
 
 const remainingSeconds = computed(() =>
-  result.value?.remainingSeconds ?? quota.value?.remainingSeconds ?? 600)
+  quota.value?.remainingSeconds ?? appConfig.public.dailyLimitSeconds)
 const limitSeconds = computed(() =>
-  result.value?.limitSeconds ?? quota.value?.limitSeconds ?? 600)
+  quota.value?.limitSeconds ?? appConfig.public.dailyLimitSeconds)
 const quotaExhausted = computed(() => remainingSeconds.value <= 5)
 
 function formatClock(totalSeconds: number): string {
@@ -94,7 +100,7 @@ function readDuration(audioFile: File): Promise<number | null> {
 
 async function setFile(candidate: File | undefined) {
   if (!candidate) return
-  if (!candidate.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|oga|opus|aac|flac|webm)$/i.test(candidate.name)) {
+  if (!candidate.type.startsWith('audio/') && !AUDIO_EXT_RE.test(candidate.name)) {
     errorMessage.value = 'That does not look like an audio file.'
     return
   }
@@ -129,6 +135,12 @@ async function transcribe() {
       method: 'POST',
       body: form,
     })
+    // Keep the quota display truthful even after the result card is reset.
+    quota.value = {
+      limitSeconds: result.value.limitSeconds,
+      usedSeconds: result.value.usedSeconds,
+      remainingSeconds: result.value.remainingSeconds,
+    }
   } catch (error) {
     const err = error as { data?: { statusMessage?: string }, statusMessage?: string }
     errorMessage.value = err.data?.statusMessage ?? err.statusMessage ?? 'Something went wrong. Please try again.'
@@ -194,7 +206,7 @@ function reset() {
         >
           <IconWaveSine :size="26" :stroke-width="1.5" class="dropzone-icon" />
           <p class="dropzone-title">Drop an audio file here</p>
-          <p class="dropzone-hint">or click to choose — WhatsApp voice notes (.opus), mp3, m4a, wav… up to ~10 minutes</p>
+          <p class="dropzone-hint">or click to choose — WhatsApp voice notes (.opus), mp3, m4a, wav… up to 12 MB (~10 min compressed)</p>
         </div>
 
         <div v-else class="filerow">
@@ -215,7 +227,7 @@ function reset() {
           </div>
         </div>
 
-        <input ref="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.flac,.webm" hidden @change="onPick">
+        <input ref="fileInput" type="file" :accept="FILE_ACCEPT" hidden @change="onPick">
 
         <div class="controls">
           <SelectRoot v-model="language">
@@ -301,7 +313,7 @@ function reset() {
           Free for everyone, forever. If it helps you, you can help keep it running:
         </p>
         <div class="foot-links">
-          <a class="btn accent small" href="https://buymeacoffee.com/YOUR_HANDLE" target="_blank" rel="noopener">
+          <a class="btn accent small" href="https://buymeacoffee.com/the_olusolar" target="_blank" rel="noopener">
             <IconCoffee :size="15" :stroke-width="1.8" />
             Buy me a coffee
           </a>
@@ -309,7 +321,7 @@ function reset() {
             <IconHeart :size="15" :stroke-width="1.8" />
             Support via Paystack
           </a>
-          <a class="btn ghost small" href="https://github.com/YOUR_HANDLE/freescribe" target="_blank" rel="noopener">
+          <a class="btn ghost small" href="https://github.com/solamichealolawale/freescribe" target="_blank" rel="noopener">
             <IconBrandGithub :size="15" :stroke-width="1.8" />
             View on GitHub
           </a>

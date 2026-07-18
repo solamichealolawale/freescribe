@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260717.1",
+    "@types/node": "^26.1.1",
     "nitro-cloudflare-dev": "^0.2.2",
     "typescript": "^5.9.3",
     "vue-tsc": "^3.3.7",

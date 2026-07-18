@@ -55,6 +55,8 @@ pnpm dev
 
 Your site is live at `https://freescribe.<your-subdomain>.workers.dev`. Add a custom domain in the Cloudflare dashboard if you want one.
 
+Optional hardening: the daily quota already caps per-user transcription spend, but if you ever see request floods, add a free edge [rate-limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) (Security → WAF) — it throttles abusive IPs before they reach the Worker, no code changes needed.
+
 > In production, don't set `NUXT_TRANSCRIBE_PROVIDER` at all — it defaults to `workers-ai`. The `.env` file is for local dev only and is not deployed.
 
 ## Moving to a VPS later
@@ -77,6 +79,12 @@ If the Cloudflare free tier ever stops being enough (or you just want to self-ho
    ```
 
 A custom backend (Go, Python, anything) works the same way: implement `POST /inference` accepting a multipart `file` field and returning `{ "text": "..." }`, and set the two variables above.
+
+## Known limits (by design)
+
+- **The quota is a best-effort cap, not billing.** Workers KV has no atomic increment, so simultaneous uploads from one IP can race the counter and briefly exceed the daily allowance. Fine for a free tool; a paid product would use a Durable Object counter.
+- **The 12 MB upload cap is format-blind.** ~10 minutes of compressed audio (mp3/m4a/opus) fits; uncompressed WAV hits the cap in about a minute — convert to a compressed format first.
+- Usage is billed from the duration the transcription backend measures; when a backend doesn't report one, an unspoofable size-based floor applies.
 
 ## Support it
 

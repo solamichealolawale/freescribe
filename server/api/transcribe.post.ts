@@ -10,10 +10,23 @@ import { addUsedSeconds, clientId, getUsedSeconds } from '../utils/quota'
 /** ~12 MB ≈ a bit over 10 minutes of 128 kbps audio. */
 const MAX_FILE_BYTES = 12 * 1024 * 1024
 
+/** Whisper's ISO 639-1 codes we expose in the UI. Anything else = auto-detect. */
+const SUPPORTED_LANGUAGES = new Set(['en', 'fr', 'es', 'pt', 'ar', 'yo', 'ha', 'sw'])
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const limitSeconds = config.public.dailyLimitSeconds
+  const limitMinutes = Math.round(limitSeconds / 60)
   const cloudflare = event.context.cloudflare
+
+  // Reject oversized uploads before buffering the body.
+  const contentLength = Number(getRequestHeader(event, 'content-length'))
+  if (Number.isFinite(contentLength) && contentLength > MAX_FILE_BYTES + 4096) {
+    throw createError({
+      statusCode: 413,
+      statusMessage: 'File too large. Keep it under 12 MB (about 10 minutes of compressed audio).',
+    })
+  }
 
   const form = await readMultipartFormData(event)
   const filePart = form?.find(part => part.name === 'file' && part.data?.length)
@@ -23,21 +36,26 @@ export default defineEventHandler(async (event) => {
   if (filePart.data.length > MAX_FILE_BYTES) {
     throw createError({
       statusCode: 413,
-      statusMessage: 'File too large. Keep it under 12 MB (about 10 minutes of audio).',
+      statusMessage: 'File too large. Keep it under 12 MB (about 10 minutes of compressed audio).',
     })
   }
 
-  const language = form?.find(part => part.name === 'language')?.data?.toString().trim() || undefined
+  const rawLanguage = form?.find(part => part.name === 'language')?.data?.toString().trim()
+  const language = rawLanguage && SUPPORTED_LANGUAGES.has(rawLanguage) ? rawLanguage : undefined
   const clientDuration = Number(form?.find(part => part.name === 'duration')?.data?.toString())
   const contentType = filePart.type ?? 'application/octet-stream'
   const filename = filePart.filename ?? 'audio'
 
+  // The size-based estimate can't be spoofed (bytes are bytes); the
+  // client-reported duration is more accurate when present. The pre-check
+  // prefers the client value, but billing never goes below the size floor.
+  const sizeEstimateSeconds = estimateSeconds(filePart.data.length, contentType, filename)
   const estimatedSeconds
     = Number.isFinite(clientDuration) && clientDuration > 0 && clientDuration < 7200
       ? Math.round(clientDuration)
-      : estimateSeconds(filePart.data.length, contentType, filename)
+      : sizeEstimateSeconds
 
-  // Quota gate — 10 free minutes per user per day.
+  // Quota gate — free minutes per user per day. KV read once, reused for the debit.
   const kv = cloudflare?.env.QUOTA
   const id = clientId(event)
   const usedSeconds = await getUsedSeconds(kv, id)
@@ -45,7 +63,7 @@ export default defineEventHandler(async (event) => {
   if (remainingSeconds <= 5) {
     throw createError({
       statusCode: 429,
-      statusMessage: 'You have used your 10 free minutes for today. Come back tomorrow!',
+      statusMessage: `You have used your ${limitMinutes} free minutes for today. Come back tomorrow!`,
     })
   }
   if (estimatedSeconds > remainingSeconds + 30) {
@@ -73,8 +91,12 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const durationSeconds = Math.round(result.durationSeconds ?? estimatedSeconds)
-  const totalUsed = await addUsedSeconds(kv, id, durationSeconds)
+  // Bill the backend-measured duration when available; otherwise never less
+  // than the unspoofable size-based floor.
+  const durationSeconds = Math.round(
+    result.durationSeconds ?? Math.max(estimatedSeconds, sizeEstimateSeconds),
+  )
+  const totalUsed = await addUsedSeconds(kv, id, durationSeconds, usedSeconds)
 
   return {
     text: result.text,

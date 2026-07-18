@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import type { Ai } from '@cloudflare/workers-types'
 
 /**
@@ -29,38 +30,29 @@ export interface TranscriptionProvider {
 
 /**
  * Rough duration estimate from file size, used for quota pre-checks and as a
- * fallback when a backend doesn't report duration. Bitrates differ wildly by
- * format — WhatsApp voice notes are ~16 kbps opus, music mp3s ~128 kbps —
- * so pick the assumed rate from the file's type/extension.
+ * floor when a backend doesn't report duration. Bitrates differ wildly by
+ * format — WhatsApp voice notes are ~16 kbps opus, MediaRecorder webm is
+ * ~96-128 kbps, music mp3s ~128 kbps — so pick the assumed rate from the
+ * file's type/extension.
  */
 export function estimateSeconds(byteLength: number, contentType: string, filename = ''): number {
   const hint = `${contentType} ${filename}`.toLowerCase()
   let bytesPerSecond = 16_000 // ~128 kbps: mp3, m4a, aac and friends
   if (/\bwav\b|\.wav$/.test(hint)) bytesPerSecond = 176_400 // 16-bit 44.1 kHz stereo PCM
   else if (/flac/.test(hint)) bytesPerSecond = 80_000
-  else if (/opus|ogg|oga|webm/.test(hint)) bytesPerSecond = 4_000 // voice-note range (~32 kbps ceiling)
+  else if (/webm/.test(hint)) bytesPerSecond = 12_000 // browser MediaRecorder opus-in-webm
+  else if (/opus|ogg|oga/.test(hint)) bytesPerSecond = 4_000 // voice-note range (~32 kbps ceiling)
   return Math.max(1, Math.round(byteLength / bytesPerSecond))
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
 }
 
 interface WhisperTurboOutput {
   text?: string
-  vtt?: string
   segments?: Array<{ start?: number, end?: number, text?: string }>
   transcription_info?: {
     language?: string
     duration?: number
     duration_after_vad?: number
   }
-  word_count?: number
 }
 
 /** Cloudflare Workers AI — @cf/openai/whisper-large-v3-turbo (free tier). */
@@ -69,7 +61,7 @@ export function workersAiProvider(ai: Ai): TranscriptionProvider {
     name: 'workers-ai',
     async transcribe({ bytes, language }) {
       const result = (await ai.run('@cf/openai/whisper-large-v3-turbo', {
-        audio: toBase64(bytes),
+        audio: Buffer.from(bytes).toString('base64'),
         ...(language ? { language } : {}),
       })) as WhisperTurboOutput
 
@@ -88,6 +80,8 @@ export function workersAiProvider(ai: Ai): TranscriptionProvider {
  * Self-hosted backend speaking the whisper.cpp server API
  * (`whisper-server` binary: POST /inference, multipart "file" field).
  * A future Go service only needs to expose this same endpoint.
+ * verbose_json is requested so the backend reports real duration and
+ * detected language — the quota then never has to trust client input.
  */
 export function whisperServerProvider(baseUrl: string): TranscriptionProvider {
   return {
@@ -95,18 +89,23 @@ export function whisperServerProvider(baseUrl: string): TranscriptionProvider {
     async transcribe({ bytes, filename, contentType, language }) {
       const form = new FormData()
       form.append('file', new File([bytes as BlobPart], filename, { type: contentType }))
-      form.append('response_format', 'json')
+      form.append('response_format', 'verbose_json')
       if (language) form.append('language', language)
 
       const response = await fetch(`${baseUrl.replace(/\/$/, '')}/inference`, {
         method: 'POST',
         body: form,
+        signal: AbortSignal.timeout(180_000),
       })
       if (!response.ok) {
         throw new Error(`whisper-server responded ${response.status}`)
       }
-      const data = (await response.json()) as { text?: string }
-      return { text: (data.text ?? '').trim() }
+      const data = (await response.json()) as { text?: string, duration?: number, language?: string }
+      return {
+        text: (data.text ?? '').trim(),
+        durationSeconds: typeof data.duration === 'number' ? data.duration : undefined,
+        detectedLanguage: data.language,
+      }
     },
   }
 }
