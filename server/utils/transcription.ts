@@ -16,11 +16,28 @@ export interface TranscribeInput {
   language?: string
 }
 
+/** One timed chunk of speech, when the backend reports segment timings. */
+export interface TranscriptSegment {
+  start: number
+  end: number
+  text: string
+}
+
 export interface TranscribeResult {
   text: string
   /** Actual audio duration in seconds when the backend reports it. */
   durationSeconds?: number
   detectedLanguage?: string
+  /** Per-segment timings, present when the backend supports timestamps. */
+  segments?: TranscriptSegment[]
+}
+
+/** Normalize raw provider segments into clean {start, end, text}, dropping timing-less ones. */
+function toSegments(raw: Array<{ start?: number, end?: number, text?: string }> | undefined): TranscriptSegment[] | undefined {
+  const segments = raw
+    ?.filter(s => typeof s.start === 'number' && typeof s.end === 'number' && s.text?.trim())
+    .map(s => ({ start: s.start as number, end: s.end as number, text: (s.text as string).trim() }))
+  return segments && segments.length > 0 ? segments : undefined
 }
 
 export interface TranscriptionProvider {
@@ -65,12 +82,13 @@ export function workersAiProvider(ai: Ai): TranscriptionProvider {
         ...(language ? { language } : {}),
       })) as WhisperTurboOutput
 
-      const text = (result.text ?? result.segments?.map(s => s.text ?? '').join(' ') ?? '').trim()
-      const lastSegmentEnd = result.segments?.at(-1)?.end
+      const segments = toSegments(result.segments)
+      const text = (result.text ?? segments?.map(s => s.text).join(' ') ?? '').trim()
       return {
         text,
-        durationSeconds: result.transcription_info?.duration ?? lastSegmentEnd,
+        durationSeconds: result.transcription_info?.duration ?? segments?.at(-1)?.end,
         detectedLanguage: result.transcription_info?.language,
+        segments,
       }
     },
   }
@@ -100,11 +118,18 @@ export function whisperServerProvider(baseUrl: string): TranscriptionProvider {
       if (!response.ok) {
         throw new Error(`whisper-server responded ${response.status}`)
       }
-      const data = (await response.json()) as { text?: string, duration?: number, language?: string }
+      const data = (await response.json()) as {
+        text?: string
+        duration?: number
+        language?: string
+        segments?: Array<{ start?: number, end?: number, text?: string }>
+      }
+      const segments = toSegments(data.segments)
       return {
         text: (data.text ?? '').trim(),
-        durationSeconds: typeof data.duration === 'number' ? data.duration : undefined,
+        durationSeconds: typeof data.duration === 'number' ? data.duration : segments?.at(-1)?.end,
         detectedLanguage: data.language,
+        segments,
       }
     },
   }
@@ -116,9 +141,15 @@ export function mockProvider(): TranscriptionProvider {
     name: 'mock',
     async transcribe({ filename }) {
       await new Promise(resolve => setTimeout(resolve, 1200))
+      const parts = [
+        `This is a mock transcript of "${filename}".`,
+        'Set NUXT_TRANSCRIBE_PROVIDER=workers-ai (or whisper-server)',
+        'to get real transcriptions.',
+      ]
       return {
-        text: `This is a mock transcript of "${filename}". Set NUXT_TRANSCRIBE_PROVIDER=workers-ai (or whisper-server) to get real transcriptions.`,
+        text: parts.join(' '),
         detectedLanguage: 'en',
+        segments: parts.map((text, i) => ({ start: i * 3, end: (i + 1) * 3, text })),
       }
     },
   }

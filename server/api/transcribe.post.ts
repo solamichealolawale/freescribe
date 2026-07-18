@@ -101,6 +101,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     text: result.text,
+    segments: result.segments ?? null,
     durationSeconds,
     detectedLanguage: result.detectedLanguage ?? language ?? null,
     usedSeconds: Math.min(totalUsed, limitSeconds),

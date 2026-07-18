@@ -15,6 +15,7 @@ import {
   IconBrandGithub,
   IconCheck,
   IconChevronDown,
+  IconClock,
   IconCoffee,
   IconCopy,
   IconDownload,
@@ -23,8 +24,15 @@ import {
   IconX,
 } from '@tabler/icons-vue'
 
+interface TranscriptSegment {
+  start: number
+  end: number
+  text: string
+}
+
 interface TranscribeResponse {
   text: string
+  segments: TranscriptSegment[] | null
   durationSeconds: number
   detectedLanguage: string | null
   usedSeconds: number
@@ -55,6 +63,7 @@ const busy = ref(false)
 const dragging = ref(false)
 const errorMessage = ref('')
 const result = ref<TranscribeResponse | null>(null)
+const showTimestamps = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const { copy: copyToClipboard, copied } = useClipboard({ copiedDuring: 1600 })
@@ -87,6 +96,20 @@ const remainingSeconds = computed(() =>
 const limitSeconds = computed(() =>
   quota.value?.limitSeconds ?? appConfig.public.dailyLimitSeconds)
 const quotaExhausted = computed(() => remainingSeconds.value <= 5)
+
+const hasTimestamps = computed(() => (result.value?.segments?.length ?? 0) > 0)
+
+// The transcript as shown/copied/downloaded — plain, or one line per segment
+// prefixed with its start time, when timestamps are toggled on.
+const displayText = computed(() => {
+  if (!result.value) return ''
+  if (showTimestamps.value && result.value.segments?.length) {
+    return result.value.segments
+      .map(seg => `[${formatClock(seg.start)}] ${seg.text}`)
+      .join('\n')
+  }
+  return result.value.text
+})
 
 function formatClock(totalSeconds: number): string {
   const seconds = Math.max(0, Math.round(totalSeconds))
@@ -170,17 +193,18 @@ async function transcribe() {
 
 async function copyTranscript() {
   if (!result.value) return
-  await copyToClipboard(result.value.text)
+  await copyToClipboard(displayText.value)
 }
 
 function downloadTranscript() {
   if (!result.value || !file.value) return
   const stem = file.value.name.replace(/\.[^.]+$/, '') || 'transcript'
-  const blob = new Blob([result.value.text], { type: 'text/plain;charset=utf-8' })
+  const suffix = showTimestamps.value && hasTimestamps.value ? '-timestamps' : ''
+  const blob = new Blob([displayText.value], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${stem}.txt`
+  link.download = `${stem}${suffix}.txt`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -189,6 +213,7 @@ function reset() {
   file.value = null
   fileDuration.value = null
   result.value = null
+  showTimestamps.value = false
   errorMessage.value = ''
 }
 </script>
@@ -303,8 +328,32 @@ function reset() {
 
       <Transition name="rise">
         <section v-if="result" class="card">
-          <p class="step"><em>02</em> — Transcript</p>
-          <p class="transcript">{{ result.text }}</p>
+          <div class="transcript-head">
+            <p class="step"><em>02</em> — Transcript</p>
+            <button
+              v-if="hasTimestamps"
+              class="tstoggle"
+              type="button"
+              role="switch"
+              :aria-checked="showTimestamps"
+              @click="showTimestamps = !showTimestamps"
+            >
+              <IconClock :size="14" :stroke-width="1.8" />
+              Timestamps
+              <span class="tstoggle-track" :class="{ on: showTimestamps }" aria-hidden="true">
+                <span class="tstoggle-knob" />
+              </span>
+            </button>
+          </div>
+
+          <div v-if="showTimestamps && result.segments" class="transcript segmented">
+            <p v-for="(seg, i) in result.segments" :key="i" class="tsline">
+              <span class="tstime">{{ formatClock(seg.start) }}</span>
+              <span>{{ seg.text }}</span>
+            </p>
+          </div>
+          <p v-else class="transcript">{{ result.text }}</p>
+
           <div class="resultbar">
             <p class="resultmeta">
               {{ formatClock(result.durationSeconds) }}<span v-if="result.detectedLanguage"> · {{ result.detectedLanguage }}</span>
@@ -725,10 +774,75 @@ body::after {
   font-variant-numeric: tabular-nums;
 }
 
+.transcript-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.transcript-head .step { margin-bottom: 0; }
+
+.tstoggle {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0;
+}
+
+.tstoggle-track {
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--line);
+  padding: 2px;
+  transition: background-color 0.16s var(--ease-out);
+}
+
+.tstoggle-track.on { background: var(--ink); }
+
+.tstoggle-knob {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.16s var(--ease-out);
+}
+
+.tstoggle-track.on .tstoggle-knob { transform: translateX(13px); }
+
 .transcript {
+  margin-top: 1rem;
   font-size: 0.95rem;
   line-height: 1.7;
   white-space: pre-wrap;
+}
+
+.transcript.segmented { white-space: normal; }
+
+.tsline {
+  display: flex;
+  gap: 0.85rem;
+  padding: 0.3rem 0;
+}
+
+.tsline + .tsline { border-top: 1px solid var(--line); }
+
+.tstime {
+  flex: none;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding-top: 0.15rem;
+  min-width: 2.8rem;
 }
 
 .resultbar {
