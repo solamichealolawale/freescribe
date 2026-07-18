@@ -19,7 +19,6 @@ import {
   IconCopy,
   IconDownload,
   IconFileMusic,
-  IconHeart,
   IconWaveSine,
   IconX,
 } from '@tabler/icons-vue'
@@ -61,6 +60,25 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const { copy: copyToClipboard, copied } = useClipboard({ copiedDuring: 1600 })
 
 const appConfig = useRuntimeConfig()
+
+// Structured data — lets search engines render Freescribe as a free web app.
+useHead({
+  script: [
+    {
+      type: 'application/ld+json',
+      innerHTML: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        'name': 'Freescribe',
+        'applicationCategory': 'MultimediaApplication',
+        'operatingSystem': 'Any',
+        'description': 'Free, open-source audio transcription. Turn voice notes and recordings into text — no account, nothing stored.',
+        'url': appConfig.public.siteUrl,
+        'offers': { '@type': 'Offer', 'price': '0', 'priceCurrency': 'USD' },
+      }),
+    },
+  ],
+})
 // Per-visitor data with a sane default — no reason to block first paint on it.
 const { data: quota, refresh: refreshQuota } = useFetch('/api/quota', { server: false, lazy: true })
 
@@ -316,10 +334,6 @@ function reset() {
           <a class="btn accent small" href="https://buymeacoffee.com/the_olusolar" target="_blank" rel="noopener">
             <IconCoffee :size="15" :stroke-width="1.8" />
             Buy me a coffee
-          </a>
-          <a class="btn ghost small" href="https://paystack.com/pay/YOUR_PAGE" target="_blank" rel="noopener">
-            <IconHeart :size="15" :stroke-width="1.8" />
-            Support via Paystack
           </a>
           <a class="btn ghost small" href="https://github.com/solamichealolawale/freescribe" target="_blank" rel="noopener">
             <IconBrandGithub :size="15" :stroke-width="1.8" />

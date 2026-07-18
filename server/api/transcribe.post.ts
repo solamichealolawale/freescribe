@@ -47,13 +47,16 @@ export default defineEventHandler(async (event) => {
   const filename = filePart.filename ?? 'audio'
 
   // The size-based estimate can't be spoofed (bytes are bytes); the
-  // client-reported duration is more accurate when present. The pre-check
-  // prefers the client value, but billing never goes below the size floor.
+  // client-reported duration is only used when it's LARGER, so it can tighten
+  // the estimate but never lower it below the unspoofable floor. Both the
+  // admission gate and the billing fallback use this same value, so a client
+  // can't slip an oversized file past the gate with duration=1.
   const sizeEstimateSeconds = estimateSeconds(filePart.data.length, contentType, filename)
-  const estimatedSeconds
+  const clientSeconds
     = Number.isFinite(clientDuration) && clientDuration > 0 && clientDuration < 7200
       ? Math.round(clientDuration)
-      : sizeEstimateSeconds
+      : 0
+  const estimatedSeconds = Math.max(sizeEstimateSeconds, clientSeconds)
 
   // Quota gate — free minutes per user per day. KV read once, reused for the debit.
   const kv = cloudflare?.env.QUOTA
@@ -91,11 +94,9 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // Bill the backend-measured duration when available; otherwise never less
-  // than the unspoofable size-based floor.
-  const durationSeconds = Math.round(
-    result.durationSeconds ?? Math.max(estimatedSeconds, sizeEstimateSeconds),
-  )
+  // Bill the backend-measured duration when available; otherwise fall back to
+  // the same anti-abuse estimate the gate used.
+  const durationSeconds = Math.round(result.durationSeconds ?? estimatedSeconds)
   const totalUsed = await addUsedSeconds(kv, id, durationSeconds, usedSeconds)
 
   return {
