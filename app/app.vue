@@ -1,0 +1,484 @@
+<script setup lang="ts">
+interface TranscribeResponse {
+  text: string
+  durationSeconds: number
+  detectedLanguage: string | null
+  usedSeconds: number
+  remainingSeconds: number
+  limitSeconds: number
+}
+
+const LANGUAGES = [
+  { value: '', label: 'Auto-detect' },
+  { value: 'en', label: 'English' },
+  { value: 'fr', label: 'French' },
+  { value: 'es', label: 'Spanish' },
+  { value: 'pt', label: 'Portuguese' },
+  { value: 'ar', label: 'Arabic' },
+  { value: 'yo', label: 'Yoruba' },
+  { value: 'ha', label: 'Hausa' },
+  { value: 'sw', label: 'Swahili' },
+]
+
+const file = shallowRef<File | null>(null)
+const fileDuration = ref<number | null>(null)
+const language = ref('')
+const busy = ref(false)
+const dragging = ref(false)
+const errorMessage = ref('')
+const copied = ref(false)
+const result = ref<TranscribeResponse | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+
+const { data: quota, refresh: refreshQuota } = await useFetch('/api/quota')
+
+const remainingSeconds = computed(() =>
+  result.value?.remainingSeconds ?? quota.value?.remainingSeconds ?? 600)
+const limitSeconds = computed(() =>
+  result.value?.limitSeconds ?? quota.value?.limitSeconds ?? 600)
+const quotaExhausted = computed(() => remainingSeconds.value <= 5)
+
+function formatClock(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function formatSize(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.ceil(bytes / 1024)} KB`
+}
+
+function readDuration(audioFile: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(audioFile)
+    const probe = new Audio()
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => {
+      URL.revokeObjectURL(url)
+      resolve(Number.isFinite(probe.duration) ? probe.duration : null)
+    }
+    probe.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(null)
+    }
+    probe.src = url
+  })
+}
+
+async function setFile(candidate: File | undefined) {
+  if (!candidate) return
+  if (!candidate.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|opus|aac|flac|webm)$/i.test(candidate.name)) {
+    errorMessage.value = 'That does not look like an audio file.'
+    return
+  }
+  errorMessage.value = ''
+  result.value = null
+  file.value = candidate
+  fileDuration.value = await readDuration(candidate)
+}
+
+function onDrop(event: DragEvent) {
+  dragging.value = false
+  void setFile(event.dataTransfer?.files?.[0])
+}
+
+function onPick(event: Event) {
+  const target = event.target as HTMLInputElement
+  void setFile(target.files?.[0] ?? undefined)
+  target.value = ''
+}
+
+async function transcribe() {
+  if (!file.value || busy.value) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const form = new FormData()
+    form.append('file', file.value)
+    if (language.value) form.append('language', language.value)
+    if (fileDuration.value) form.append('duration', String(fileDuration.value))
+
+    result.value = await $fetch<TranscribeResponse>('/api/transcribe', {
+      method: 'POST',
+      body: form,
+    })
+  } catch (error) {
+    const err = error as { data?: { statusMessage?: string }, statusMessage?: string }
+    errorMessage.value = err.data?.statusMessage ?? err.statusMessage ?? 'Something went wrong. Please try again.'
+    await refreshQuota()
+  } finally {
+    busy.value = false
+  }
+}
+
+async function copyTranscript() {
+  if (!result.value) return
+  await navigator.clipboard.writeText(result.value.text)
+  copied.value = true
+  setTimeout(() => { copied.value = false }, 1600)
+}
+
+function downloadTranscript() {
+  if (!result.value || !file.value) return
+  const stem = file.value.name.replace(/\.[^.]+$/, '') || 'transcript'
+  const blob = new Blob([result.value.text], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${stem}.txt`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function reset() {
+  file.value = null
+  fileDuration.value = null
+  result.value = null
+  errorMessage.value = ''
+}
+</script>
+
+<template>
+  <div class="page">
+    <main class="shell">
+      <header class="hero">
+        <p class="badge">Free · Open source · No accounts</p>
+        <h1 class="title">
+          Voice to text,<br><em>openly.</em>
+        </h1>
+        <p class="lede">
+          Drop in a voice note or recording and get clean text back.
+          Your audio is never stored. Everyone gets {{ Math.round(limitSeconds / 60) }} free minutes a day.
+        </p>
+      </header>
+
+      <section class="card">
+        <p class="step">01 — Audio</p>
+
+        <div
+          v-if="!file"
+          class="dropzone"
+          :class="{ dragging }"
+          @click="fileInput?.click()"
+          @dragover.prevent="dragging = true"
+          @dragleave="dragging = false"
+          @drop.prevent="onDrop"
+        >
+          <p class="dropzone-title">Drop an audio file here</p>
+          <p class="dropzone-hint">or click to choose — mp3, m4a, wav, ogg, opus… up to ~10 minutes</p>
+        </div>
+
+        <div v-else class="filerow">
+          <div class="filemeta">
+            <p class="filename">{{ file.name }}</p>
+            <p class="filehint">
+              {{ formatSize(file.size) }}<span v-if="fileDuration"> · {{ formatClock(fileDuration) }}</span>
+            </p>
+          </div>
+          <button class="btn ghost small" type="button" @click="reset">Change</button>
+        </div>
+
+        <input ref="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac,.webm" hidden @change="onPick">
+
+        <div class="controls">
+          <select v-model="language" class="select" aria-label="Spoken language">
+            <option v-for="option in LANGUAGES" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+          <button
+            class="btn primary"
+            type="button"
+            :disabled="!file || busy || quotaExhausted"
+            @click="transcribe"
+          >
+            <span v-if="busy" class="spinner" aria-hidden="true" />
+            {{ busy ? 'Transcribing…' : 'Transcribe' }}
+          </button>
+        </div>
+
+        <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+
+        <div class="quota">
+          <div class="quota-bar" aria-hidden="true">
+            <div class="quota-fill" :style="{ width: `${(remainingSeconds / limitSeconds) * 100}%` }" />
+          </div>
+          <p class="quota-text">
+            <template v-if="quotaExhausted">
+              You've used today's free minutes — come back tomorrow.
+            </template>
+            <template v-else>
+              {{ formatClock(remainingSeconds) }} of your {{ Math.round(limitSeconds / 60) }} free minutes left today
+            </template>
+          </p>
+        </div>
+      </section>
+
+      <section v-if="result" class="card">
+        <p class="step">02 — Transcript</p>
+        <p class="transcript">{{ result.text }}</p>
+        <div class="resultbar">
+          <p class="resultmeta">
+            {{ formatClock(result.durationSeconds) }}<span v-if="result.detectedLanguage"> · {{ result.detectedLanguage }}</span>
+          </p>
+          <div class="actions">
+            <button class="btn ghost small" type="button" @click="copyTranscript">
+              {{ copied ? 'Copied ✓' : 'Copy' }}
+            </button>
+            <button class="btn primary small" type="button" @click="downloadTranscript">
+              Download .txt
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <p class="foot-note">
+          Free for everyone, forever. If it helps you, you can help keep it running:
+        </p>
+        <div class="foot-links">
+          <a class="btn accent small" href="https://buymeacoffee.com/YOUR_HANDLE" target="_blank" rel="noopener">Buy me a coffee</a>
+          <a class="btn ghost small" href="https://paystack.com/pay/YOUR_PAGE" target="_blank" rel="noopener">Support via Paystack</a>
+          <a class="btn ghost small" href="https://github.com/YOUR_HANDLE/freescribe" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <p class="foot-fine">
+          Audio is transcribed in memory and never stored. Open-source Whisper under the hood.
+        </p>
+      </footer>
+    </main>
+  </div>
+</template>
+
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #f2f0ec;
+  --card: #fbfaf8;
+  --ink: #141310;
+  --muted: #77736b;
+  --line: #e6e2da;
+  --pink: #f7c9dd;
+}
+
+html { -webkit-font-smoothing: antialiased; }
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(60rem 30rem at 85% -5%, rgba(247, 201, 221, 0.55), transparent 60%),
+    radial-gradient(50rem 28rem at 0% 0%, rgba(214, 200, 245, 0.5), transparent 55%),
+    var(--bg);
+  min-height: 100vh;
+}
+
+.shell {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 5rem 1.25rem 4rem;
+}
+
+.hero { margin-bottom: 2.5rem; }
+
+.badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem;
+  margin-bottom: 1.5rem;
+}
+
+.title {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(3rem, 9vw, 4.6rem);
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  margin-bottom: 1.25rem;
+}
+
+.title em { font-style: italic; }
+
+.lede {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 30rem;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1.75rem;
+  padding: 1.75rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 1px 2px rgba(20, 19, 16, 0.03);
+}
+
+.step {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 1rem;
+}
+
+.dropzone {
+  border: 1.5px dashed #d5d0c6;
+  border-radius: 1.25rem;
+  padding: 2.75rem 1.5rem;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dropzone:hover, .dropzone.dragging {
+  border-color: var(--ink);
+  background: #f6f4f0;
+}
+
+.dropzone-title {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 1.5rem;
+}
+
+.dropzone-hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem; }
+
+.filerow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  padding: 1rem 1.25rem;
+}
+
+.filename { font-weight: 500; font-size: 0.9rem; word-break: break-all; }
+.filehint { font-size: 0.78rem; color: var(--muted); margin-top: 0.15rem; }
+
+.controls {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.select {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.7rem 1.1rem;
+  cursor: pointer;
+}
+
+.btn {
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 0.7rem 1.5rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-decoration: none;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn.primary { background: var(--ink); color: #fff; flex: 1; justify-content: center; }
+.btn.primary:hover:not(:disabled) { opacity: 0.85; }
+
+.btn.ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
+.btn.ghost:hover { border-color: var(--ink); }
+
+.btn.accent { background: var(--pink); color: var(--ink); }
+.btn.accent:hover { opacity: 0.85; }
+
+.btn.small { padding: 0.5rem 1rem; font-size: 0.8rem; flex: none; }
+
+.spinner {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.error {
+  margin-top: 1rem;
+  font-size: 0.83rem;
+  color: #a03b2e;
+  background: #f9e9e5;
+  border: 1px solid #efd4cd;
+  border-radius: 0.9rem;
+  padding: 0.7rem 1rem;
+}
+
+.quota { margin-top: 1.5rem; }
+
+.quota-bar {
+  height: 4px;
+  background: var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.quota-fill {
+  height: 100%;
+  background: var(--ink);
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.quota-text { font-size: 0.75rem; color: var(--muted); margin-top: 0.5rem; }
+
+.transcript {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.resultbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.resultmeta { font-size: 0.78rem; color: var(--muted); }
+.actions { display: flex; gap: 0.6rem; }
+
+.foot { margin-top: 3rem; text-align: center; }
+.foot-note { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; }
+.foot-links { display: flex; justify-content: center; gap: 0.6rem; flex-wrap: wrap; }
+.foot-fine { font-size: 0.72rem; color: var(--muted); margin-top: 1.5rem; }
+
+@media (max-width: 480px) {
+  .shell { padding-top: 3.5rem; }
+  .card { padding: 1.25rem; }
+}
+</style>

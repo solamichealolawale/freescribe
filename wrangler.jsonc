@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "freescribe",
+  "main": "./.output/server/index.mjs",
+  "compatibility_date": "2026-07-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./.output/public/"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  // Workers AI — runs @cf/openai/whisper-large-v3-turbo on the free tier.
+  "ai": {
+    "binding": "AI"
+  },
+  // Daily free-quota tracking (10 min/user/day). Create the namespace with:
+  //   npx wrangler kv namespace create QUOTA
+  // then replace the id below with the one it prints.
+  "kv_namespaces": [
+    {
+      "binding": "QUOTA",
+      "id": "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+    }
+  ]
+}
