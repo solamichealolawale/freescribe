@@ -1,4 +1,28 @@
 <script setup lang="ts">
+import {
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectItemText,
+  SelectPortal,
+  SelectRoot,
+  SelectTrigger,
+  SelectValue,
+  SelectViewport,
+} from 'reka-ui'
+import {
+  IconBrandGithub,
+  IconCheck,
+  IconChevronDown,
+  IconCoffee,
+  IconCopy,
+  IconDownload,
+  IconFileMusic,
+  IconHeart,
+  IconWaveSine,
+  IconX,
+} from '@tabler/icons-vue'
+
 interface TranscribeResponse {
   text: string
   durationSeconds: number
@@ -9,7 +33,7 @@ interface TranscribeResponse {
 }
 
 const LANGUAGES = [
-  { value: '', label: 'Auto-detect' },
+  { value: 'auto', label: 'Auto-detect' },
   { value: 'en', label: 'English' },
   { value: 'fr', label: 'French' },
   { value: 'es', label: 'Spanish' },
@@ -22,7 +46,7 @@ const LANGUAGES = [
 
 const file = shallowRef<File | null>(null)
 const fileDuration = ref<number | null>(null)
-const language = ref('')
+const language = ref('auto')
 const busy = ref(false)
 const dragging = ref(false)
 const errorMessage = ref('')
@@ -96,7 +120,7 @@ async function transcribe() {
   try {
     const form = new FormData()
     form.append('file', file.value)
-    if (language.value) form.append('language', language.value)
+    if (language.value !== 'auto') form.append('language', language.value)
     if (fileDuration.value) form.append('duration', String(fileDuration.value))
 
     result.value = await $fetch<TranscribeResponse>('/api/transcribe', {
@@ -160,7 +184,7 @@ function reset() {
         @dragleave="dragging = false"
         @drop.prevent="onDrop"
       >
-        <p class="step">01 — Audio</p>
+        <p class="step"><em>01</em> — Audio</p>
 
         <div
           v-if="!file"
@@ -168,11 +192,15 @@ function reset() {
           :class="{ dragging }"
           @click="fileInput?.click()"
         >
+          <IconWaveSine :size="26" :stroke-width="1.5" class="dropzone-icon" />
           <p class="dropzone-title">Drop an audio file here</p>
           <p class="dropzone-hint">or click to choose — WhatsApp voice notes (.opus), mp3, m4a, wav… up to ~10 minutes</p>
         </div>
 
         <div v-else class="filerow">
+          <div class="filetile" aria-hidden="true">
+            <IconFileMusic :size="20" :stroke-width="1.6" />
+          </div>
           <div class="filemeta">
             <p class="filename">{{ file.name }}</p>
             <p class="filehint">
@@ -182,7 +210,7 @@ function reset() {
           <div class="fileactions">
             <button class="btn ghost small" type="button" @click="fileInput?.click()">Change</button>
             <button class="btn ghost small iconbtn" type="button" aria-label="Remove file" title="Remove file" @click="reset">
-              ×
+              <IconX :size="16" :stroke-width="1.9" />
             </button>
           </div>
         </div>
@@ -190,18 +218,36 @@ function reset() {
         <input ref="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.flac,.webm" hidden @change="onPick">
 
         <div class="controls">
-          <select v-model="language" class="select" aria-label="Spoken language">
-            <option v-for="option in LANGUAGES" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
+          <SelectRoot v-model="language">
+            <SelectTrigger class="select" aria-label="Spoken language">
+              <SelectValue placeholder="Auto-detect" />
+              <SelectIcon class="select-caret">
+                <IconChevronDown :size="15" :stroke-width="1.9" />
+              </SelectIcon>
+            </SelectTrigger>
+            <SelectPortal>
+              <SelectContent class="select-content" position="popper" :side-offset="6">
+                <SelectViewport class="select-viewport">
+                  <SelectItem
+                    v-for="option in LANGUAGES"
+                    :key="option.value"
+                    :value="option.value"
+                    class="select-item"
+                  >
+                    <SelectItemText>{{ option.label }}</SelectItemText>
+                  </SelectItem>
+                </SelectViewport>
+              </SelectContent>
+            </SelectPortal>
+          </SelectRoot>
+
           <button
             class="btn primary"
             type="button"
             :disabled="!file || busy || quotaExhausted"
             @click="transcribe"
           >
-            <span v-if="busy" class="spinner" aria-hidden="true" />
+            <span v-if="busy" class="wave" aria-hidden="true"><i /><i /><i /><i /></span>
             {{ busy ? 'Transcribing…' : 'Transcribe' }}
           </button>
         </div>
@@ -227,7 +273,7 @@ function reset() {
 
       <Transition name="rise">
         <section v-if="result" class="card">
-          <p class="step">02 — Transcript</p>
+          <p class="step"><em>02</em> — Transcript</p>
           <p class="transcript">{{ result.text }}</p>
           <div class="resultbar">
             <p class="resultmeta">
@@ -235,9 +281,14 @@ function reset() {
             </p>
             <div class="actions">
               <button class="btn ghost small" type="button" @click="copyTranscript">
-                {{ copied ? 'Copied ✓' : 'Copy' }}
+                <span class="iconswap" aria-hidden="true">
+                  <IconCopy :size="15" :stroke-width="1.8" class="iconswap-item" :class="{ shown: !copied }" />
+                  <IconCheck :size="15" :stroke-width="1.8" class="iconswap-item" :class="{ shown: copied }" />
+                </span>
+                {{ copied ? 'Copied' : 'Copy' }}
               </button>
               <button class="btn primary small" type="button" @click="downloadTranscript">
+                <IconDownload :size="15" :stroke-width="1.8" />
                 Download .txt
               </button>
             </div>
@@ -250,9 +301,18 @@ function reset() {
           Free for everyone, forever. If it helps you, you can help keep it running:
         </p>
         <div class="foot-links">
-          <a class="btn accent small" href="https://buymeacoffee.com/YOUR_HANDLE" target="_blank" rel="noopener">Buy me a coffee</a>
-          <a class="btn ghost small" href="https://paystack.com/pay/YOUR_PAGE" target="_blank" rel="noopener">Support via Paystack</a>
-          <a class="btn ghost small" href="https://github.com/YOUR_HANDLE/freescribe" target="_blank" rel="noopener">View on GitHub</a>
+          <a class="btn accent small" href="https://buymeacoffee.com/YOUR_HANDLE" target="_blank" rel="noopener">
+            <IconCoffee :size="15" :stroke-width="1.8" />
+            Buy me a coffee
+          </a>
+          <a class="btn ghost small" href="https://paystack.com/pay/YOUR_PAGE" target="_blank" rel="noopener">
+            <IconHeart :size="15" :stroke-width="1.8" />
+            Support via Paystack
+          </a>
+          <a class="btn ghost small" href="https://github.com/YOUR_HANDLE/freescribe" target="_blank" rel="noopener">
+            <IconBrandGithub :size="15" :stroke-width="1.8" />
+            View on GitHub
+          </a>
         </div>
         <p class="foot-fine">
           Audio is transcribed in memory and never stored. Open-source Whisper under the hood.
@@ -280,7 +340,7 @@ html {
 }
 
 body {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Albert Sans', system-ui, sans-serif;
   color: var(--ink);
   background:
     radial-gradient(60rem 30rem at 85% -5%, rgba(247, 201, 221, 0.55), transparent 60%),
@@ -288,6 +348,19 @@ body {
     var(--bg);
   min-height: 100vh;
 }
+
+/* Film grain — kills the airbrushed flatness. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+::selection { background: var(--pink); }
 
 .shell {
   max-width: 40rem;
@@ -309,6 +382,7 @@ body {
   border-radius: 999px;
   padding: 0.35rem 0.85rem;
   margin-bottom: 1.5rem;
+  transform: rotate(-1.4deg);
 }
 
 .title {
@@ -357,10 +431,18 @@ body {
   margin-bottom: 1rem;
 }
 
+.step em {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-size: 0.9rem;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
 .dropzone {
   border: 1.5px dashed #d5d0c6;
   border-radius: 1rem;
-  padding: 2.75rem 1.5rem;
+  padding: 2.5rem 1.5rem;
   text-align: center;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -374,6 +456,8 @@ body {
 /* Keep drag highlight steady while moving over the dropzone's text. */
 .dropzone > * { pointer-events: none; }
 
+.dropzone-icon { color: var(--muted); margin-bottom: 0.5rem; }
+
 .dropzone-title {
   font-family: 'Instrument Serif', Georgia, serif;
   font-size: 1.5rem;
@@ -384,18 +468,30 @@ body {
 .filerow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.9rem;
   border: 1px solid var(--line);
   border-radius: 1rem;
-  padding: 1rem 1.25rem;
+  padding: 0.9rem 1rem;
 }
+
+.filetile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.65rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.filemeta { flex: 1; min-width: 0; }
 
 .fileactions { display: flex; gap: 0.5rem; flex: none; }
 
 .iconbtn {
-  padding: 0.5rem 0.8rem;
-  font-size: 1rem;
+  padding: 0.5rem 0.7rem;
   line-height: 1;
 }
 
@@ -417,13 +513,62 @@ body {
 .select {
   font: inherit;
   font-size: 0.85rem;
+  font-weight: 500;
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 0.75rem 1.1rem;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-width: 10.5rem;
+  transition: border-color 0.12s ease;
 }
+
+.select:hover { border-color: var(--ink); }
+
+.select-caret {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+/* The language menu grows out of its trigger (origin-aware), not from screen center. */
+.select-content {
+  z-index: 10;
+  min-width: var(--reka-select-trigger-width);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow:
+    0 2px 6px rgba(20, 19, 16, 0.05),
+    0 12px 32px rgba(20, 19, 16, 0.1);
+  transform-origin: var(--reka-select-content-transform-origin);
+  animation: select-pop 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes select-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-3px);
+  }
+}
+
+.select-viewport { padding: 0.35rem; }
+
+.select-item {
+  font-size: 0.85rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.65rem;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.select-item[data-highlighted] { background: #f0ede7; }
+.select-item[data-state='checked'] { font-weight: 600; }
 
 .btn {
   font: inherit;
@@ -435,10 +580,11 @@ body {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  gap: 0.45rem;
   text-decoration: none;
   position: relative;
-  transition: transform 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
+  transition: transform 0.1s ease-out, opacity 0.12s ease, border-color 0.12s ease;
 }
 
 /* Extend small controls to a ≥40px hit area without moving pixels. */
@@ -451,7 +597,7 @@ body {
 .btn:active:not(:disabled) { transform: scale(0.96); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.btn.primary { background: var(--ink); color: #fff; flex: 1; justify-content: center; }
+.btn.primary { background: var(--ink); color: #fff; flex: 1; }
 .btn.primary:hover:not(:disabled) { opacity: 0.85; }
 
 .btn.ghost { background: var(--card); border-color: var(--line); color: var(--ink); }
@@ -462,16 +608,54 @@ body {
 
 .btn.small { padding: 0.5rem 1rem; font-size: 0.8rem; flex: none; }
 
-.spinner {
-  width: 0.85rem;
-  height: 0.85rem;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
+/* Waveform "working" indicator — the audio motif instead of a generic spinner. */
+.wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 14px;
 }
 
-@keyframes spin { to { transform: rotate(360deg); } }
+.wave i {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.9);
+  animation: wave-bar 0.9s ease-in-out infinite;
+  transform: scaleY(0.3);
+}
+
+.wave i:nth-child(2) { animation-delay: 0.12s; }
+.wave i:nth-child(3) { animation-delay: 0.24s; }
+.wave i:nth-child(4) { animation-delay: 0.36s; }
+
+@keyframes wave-bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+/* Copy → Copied icon cross-fade (scale + blur, both icons stay in the DOM). */
+.iconswap {
+  position: relative;
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+}
+
+.iconswap-item {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(0.25);
+  filter: blur(4px);
+  transition: opacity 0.3s cubic-bezier(0.2, 0, 0, 1), transform 0.3s cubic-bezier(0.2, 0, 0, 1), filter 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.iconswap-item.shown {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
 
 .error {
   margin-top: 1rem;

@@ -10,7 +10,9 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@tabler/icons-vue": "^3.45.0",
     "nuxt": "^4.4.8",
+    "reka-ui": "^2.10.1",
     "vue": "^3.5.39",
     "vue-router": "^5.1.0"
   },
