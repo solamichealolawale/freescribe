@@ -10,6 +10,7 @@ import {
   SelectValue,
   SelectViewport,
 } from 'reka-ui'
+import { useClipboard } from '@vueuse/core'
 import {
   IconBrandGithub,
   IconCheck,
@@ -50,9 +51,10 @@ const language = ref('auto')
 const busy = ref(false)
 const dragging = ref(false)
 const errorMessage = ref('')
-const copied = ref(false)
 const result = ref<TranscribeResponse | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+
+const { copy: copyToClipboard, copied } = useClipboard({ copiedDuring: 1600 })
 
 const { data: quota, refresh: refreshQuota } = await useFetch('/api/quota')
 
@@ -138,9 +140,7 @@ async function transcribe() {
 
 async function copyTranscript() {
   if (!result.value) return
-  await navigator.clipboard.writeText(result.value.text)
-  copied.value = true
-  setTimeout(() => { copied.value = false }, 1600)
+  await copyToClipboard(result.value.text)
 }
 
 function downloadTranscript() {
